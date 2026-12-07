@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07090b">
+<meta name="robots" content="noindex, nofollow">
+<title>Operation Vault</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #07090b; color: #e9eef2; font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
+  #app { position: fixed; inset: 0; border: 0; width: 100%; height: 100%; display: none; background: #07090b; }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 30px; }
+  .box { max-width: 330px; }
+  img { width: 76px; height: 76px; border-radius: 18px; }
+  h1 { font-size: 20px; margin: 14px 0 4px; }
+  p { color: #7f8a95; margin: 6px 0; }
+  .spin { width: 22px; height: 22px; margin: 16px auto 0; border: 3px solid rgba(46,211,183,.2); border-top-color: #2ed3b7; border-radius: 50%; animation: s 0.9s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  button, a.btn { display: block; width: 100%; margin-top: 12px; height: 46px; border-radius: 11px; border: 1px solid rgba(255,255,255,.1); background: #0f1317; color: #e9eef2; font: inherit; font-weight: 600; text-decoration: none; line-height: 46px; }
+  button.main { background: #f5c451; color: #1d1405; border: 0; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<iframe id="app" allow="autoplay; fullscreen"></iframe>
+<div id="msg"><div class="box">
+  <img src="icon-192.png" alt="">
+  <h1 id="t">Connecting to your PC…</h1>
+  <p id="d">Opening the vault</p>
+  <div class="spin" id="spin"></div>
+  <button class="main hide" id="retry">Try again</button>
+  <a class="btn hide" id="lan" href="http://192.168.1.36:7788/heist/">At home? Open on Wi-Fi</a>
+</div></div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const REPO = 'Ramyar2007/pocket';
+  // the key arrives once in the #k=... part of the link (never sent to any server), then lives only on this phone
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('k')) { localStorage.setItem('pk', h.get('k')); history.replaceState(null, '', location.pathname); }
+  const key = localStorage.getItem('pk');
+  const page = 'heist/index.html';
+
+  const show = (t, d, retry) => { $('t').textContent = t; $('d').textContent = d; $('spin').classList.toggle('hide', !!retry); $('retry').classList.toggle('hide', !retry); $('lan').classList.toggle('hide', !retry); };
+  const b64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+  async function linkJson() {
+    try {   // GitHub API: updates instantly
+      const r = await fetch(`https://api.github.com/repos/${REPO}/contents/link.json?t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+      if (r.ok) return await r.json();
+    } catch {}
+    const r = await fetch(`link.json?t=${Date.now()}`, { cache: 'no-store' });   // fallback: GitHub Pages copy
+    return await r.json();
+  }
+  async function decrypt(j) {
+    const k = await crypto.subtle.importKey('raw', b64(key), 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, k, b64(j.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  async function alive(url) {
+    try { await Promise.race([fetch(url + '/icon.svg?t=' + Date.now(), { mode: 'no-cors', cache: 'no-store' }), new Promise((_, n) => setTimeout(n, 8000))]); return true; } catch { return false; }
+  }
+  async function go() {
+    show('Connecting to your PC…', 'Opening the vault', false);
+    if (!key) return show('Not set up on this phone', 'Open the setup link Jarvis sent you once.', true);
+    try {
+      const info = await decrypt(await linkJson());
+      if (!(await alive(info.url))) return show('PC is offline', 'Turn on the PC, then try again.', true);
+      $('app').src = info.url + '/' + page;
+      $('app').style.display = 'block'; $('msg').style.display = 'none';
+    } catch (e) { show('Could not connect', 'Check your internet, then try again.', true); }
+  }
+  $('retry').onclick = go;
+  go();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && $('app').style.display === 'none') go(); });
+})();
+</script>
+</body>
+</html>
